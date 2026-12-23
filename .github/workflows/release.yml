@@ -29,7 +29,7 @@ jobs:
           done
           sed "s#__REPO__#$GITHUB_REPOSITORY#" install.sh > dist/install.sh
           (cd dist && sha256sum vpnportal-linux-* install.sh > SHA256SUMS)
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/vpnportal-linux-*
       - name: Publish
