@@ -32,7 +32,7 @@ const usage = `使い方: vpnportal <コマンド>
   setup              対話式のセットアップ(更新にも使います)
   user list          ユーザーの一覧
   user add EMAIL     ユーザーを追加(-admin で管理者)
-  user invite EMAIL  招待リンクを作り直す(パスワードを忘れたとき)
+  user invite EMAIL  招待リンクを作り直す(端末をなくしたとき・パスワードを忘れたとき)
   version            バージョン
   serve / signer / renew   サービス用(systemd が実行します)
 `
@@ -236,6 +236,7 @@ func users(args []string) error {
 			if u == nil || u.Login != store.LoginPassword {
 				return errors.New("パスワードのユーザーが見つかりません")
 			}
+			web.Reset(u) // the recovery path when a passkey is lost
 			link = cfg.Issuer() + "/invite/" + web.Invite(u)
 			d.Log("cli", "招待リンクを発行", u.Email, "")
 			return nil

@@ -6,10 +6,11 @@
   <h2>1. ダウンロード</h2>
   <p>
     <a class="btn" href="/devices/{{.Data.Device.ID}}/profile.ovpn">設定ファイル({{.Data.File}}.ovpn)</a>
-    <a class="btn outline" href="/devices/{{.Data.Device.ID}}/certificate.p12">ログイン用の証明書({{.Data.File}}.p12)</a>
+    {{if eq .Data.OS "windows"}}<a class="btn outline" href="/devices/{{.Data.Device.ID}}/certificate.p12">ログイン用の証明書({{.Data.File}}.p12)</a>
+    {{else}}<a class="btn outline" href="/devices/{{.Data.Device.ID}}/certificate.mobileconfig">ログイン用の証明書({{.Data.File}}.mobileconfig)</a>{{end}}
   </p>
-  <p>証明書のパスワード: <code class="copy">{{.Data.Password}}</code></p>
-  <p class="muted">この画面とファイルは 15 分で消えます。秘密鍵はサーバーに残しません。ファイルは他の人に渡さないでください。</p>
+  <p class="note">パスワードは要りません。その代わり、ファイルを持っている人はそのまま使えます。取り込んだらすぐ削除して、他の人に渡さないでください。</p>
+  <p class="muted">この画面とファイルは 15 分で消えます。秘密鍵はサーバーに残しません。下の端末の種類を切り替えると、証明書の形式が変わります。</p>
 </section>
 {{end}}
 <nav class="tabs">

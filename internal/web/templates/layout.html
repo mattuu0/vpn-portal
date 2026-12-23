@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.Title}} - VPN 管理コンソール</title>
 <link rel="stylesheet" href="/static/app.css">
+<script src="/static/passkey.js" defer></script>
 </head>
 <body class="{{if .User}}app{{else}}plain{{end}}">
 {{if .User}}
@@ -18,6 +19,7 @@
   <a href="/" {{if eq .Nav "home"}}class="on"{{end}}>ホーム</a>
   <a href="/devices" {{if eq .Nav "devices"}}class="on"{{end}}>自分の端末</a>
   <a href="/install" {{if eq .Nav "install"}}class="on"{{end}}>インストール方法</a>
+  {{if eq .User.Login "password"}}<a href="/passkeys" {{if eq .Nav "passkeys"}}class="on"{{end}}>パスキー</a>{{end}}
   {{if .User.Admin}}<hr>
   <a href="/users" {{if eq .Nav "users"}}class="on"{{end}}>ユーザー</a>
   <a href="/audit" {{if eq .Nav "audit"}}class="on"{{end}}>監査ログ</a>{{end}}

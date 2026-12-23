@@ -4,11 +4,14 @@
   <h1>ログイン</h1>
   <p class="muted">VPN 管理コンソール</p>
   {{if .Data.Google}}<p><a class="btn outline wide" href="/login/google">Google でログイン</a></p><p class="or">または</p>{{end}}
-  <form method="post" action="/login">
+  <form data-passkey="login">
+    <p class="alert" role="alert" hidden></p>
     <label>メールアドレス<input type="email" name="email" autocomplete="username" required></label>
     <label>このポータルのパスワード<input type="password" name="password" autocomplete="current-password" required></label>
-    <label>確認コード(認証アプリの 6 桁)<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
+    <label data-code hidden>認証アプリの 6 桁(この 1 回だけ。次にパスキーを登録します)<input name="code" inputmode="numeric" autocomplete="one-time-code"></label>
     <button class="btn wide">ログイン</button>
+    <p class="muted center">続けてパスキーを確認します。</p>
   </form>
+  <noscript><p class="alert">パスキーを使うので、JavaScript を有効にしてください。</p></noscript>
 </section>
 {{end}}

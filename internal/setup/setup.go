@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -224,6 +225,9 @@ func Check(a *Answers) error {
 			}
 		}
 	}
+	if _, err := netip.ParseAddr(c.Domain); err == nil && a.AdminLogin == store.LoginPassword {
+		return errors.New("パスキーを使うには、IP アドレスではなくドメイン名が必要です")
+	}
 	probe := store.Data{}
 	if _, err := probe.Add(a.AdminEmail, a.AdminLogin, true); err != nil {
 		return err
@@ -360,6 +364,9 @@ func Apply(a *Answers, o Options) error {
 		return err
 	}
 	if err := secretOnce(authDir+"/http-secret", "openvpn-auth-oauth2"); err != nil {
+		return err
+	}
+	if err := write(authDir+"/result.gohtml", resultPage, "root", "openvpn-auth-oauth2", 0o640); err != nil {
 		return err
 	}
 	if err := write(authDir+"/config.yaml", []byte(AuthConfig(c)), "root", "openvpn-auth-oauth2", 0o640); err != nil {

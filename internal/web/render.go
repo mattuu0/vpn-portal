@@ -34,7 +34,7 @@ func (s *Server) parseTemplates() error {
 		return err
 	}
 	s.pages = map[string]*template.Template{}
-	for _, name := range []string{"login", "invite", "connect", "home", "devices", "device", "install", "users", "user", "audit", "message"} {
+	for _, name := range []string{"login", "invite", "connect", "home", "devices", "device", "install", "users", "user", "audit", "message", "passkeys"} {
 		t, err := template.Must(base.Clone()).ParseFS(files, "templates/"+name+".html")
 		if err != nil {
 			return err

@@ -2,14 +2,14 @@
 <section class="card signin">
   <h1>アカウントの設定</h1>
   <p class="muted">{{.Data.Email}}</p>
-  <form method="post">
+  <form data-passkey="register" data-base="{{.Data.Base}}">
+    <p class="alert" role="alert" hidden></p>
     <label>新しいパスワード(12 文字以上)<input type="password" name="password" autocomplete="new-password" minlength="12" required></label>
     <label>もう一度<input type="password" name="confirm" autocomplete="new-password" minlength="12" required></label>
-    <p>認証アプリ(Google Authenticator など)で読み取ってください。</p>
-    <p class="center"><img class="qr" src="{{.Data.QR}}" alt="認証アプリ用の QR コード"></p>
-    <p class="muted center">読み取れないとき: <code class="copy">{{.Data.Secret}}</code></p>
-    <label>表示された 6 桁<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
-    <button class="btn wide">設定してログイン</button>
+    <label>パスキーの名前<input name="label" value="最初のパスキー" maxlength="40"></label>
+    <button class="btn wide">パスキーを登録して始める</button>
+    <p class="muted">Touch ID、Windows Hello、スマートフォン、セキュリティキーが使えます。</p>
   </form>
+  <noscript><p class="alert">パスキーを使うので、JavaScript を有効にしてください。</p></noscript>
 </section>
 {{end}}

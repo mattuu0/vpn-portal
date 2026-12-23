@@ -1,15 +1,11 @@
 package web
 
 import (
-	"encoding/base64"
 	"errors"
-	"html/template"
 	"log"
 	"net/http"
 	"strings"
 	"time"
-
-	"rsc.io/qr"
 
 	"github.com/mattuu0/vpn-portal/internal/auth"
 	"github.com/mattuu0/vpn-portal/internal/store"
@@ -94,6 +90,10 @@ func (s *Server) user(h handler) http.Handler {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
+		if needsPasskey(u) && !strings.HasPrefix(r.URL.Path, "/passkeys") {
+			http.Redirect(w, r, "/passkeys", http.StatusSeeOther)
+			return
+		}
 		h(w, r, u)
 	})
 }
@@ -118,50 +118,6 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) loginError(w http.ResponseWriter, status int, msg string) {
 	s.render(w, status, "login", page{Title: "ログイン", Error: msg, Data: map[string]any{"Google": s.google != nil}})
-}
-
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(r.PostFormValue("email")))
-	pw, code := r.PostFormValue("password"), strings.TrimSpace(r.PostFormValue("code"))
-	keys := []string{"user:" + email, "ip:" + clientIP(r)}
-	if !s.throttle.Take(keys...) {
-		s.loginError(w, http.StatusTooManyRequests, "試行が多すぎます。15 分待ってからやり直してください")
-		return
-	}
-	d, err := s.store.View()
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	u := d.ByEmail(email)
-	hash := ""
-	if u != nil && u.Login == store.LoginPassword && !u.Disabled {
-		hash = u.PassHash
-	}
-	ok := auth.VerifyPassword(hash, pw)
-	if ok {
-		err = s.store.Update(func(d *store.Data) error {
-			cur := d.ByName(u.Name)
-			if cur == nil {
-				return errors.New("gone")
-			}
-			step, valid := auth.VerifyTOTP(cur.TOTP, code, cur.TOTPStep)
-			if !valid {
-				return errors.New("bad code")
-			}
-			cur.TOTPStep = step
-			return nil
-		})
-		ok = err == nil
-	}
-	if !ok {
-		s.record(email, "ログイン失敗", email, clientIP(r))
-		s.loginError(w, http.StatusUnauthorized, "メールアドレス、パスワード、確認コードのどれかが違います")
-		return
-	}
-	s.throttle.Reset(keys...)
-	s.startSession(w, r, u.Name)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -260,76 +216,12 @@ func (s *Server) invited(token string) *store.User {
 	return nil
 }
 
-func (s *Server) renderInvite(w http.ResponseWriter, status int, token string, u *store.User, msg string) {
-	digest := auth.Digest(token)
-	s.mu.Lock()
-	secret := s.enroll[digest]
-	if secret == "" {
-		secret = auth.NewTOTPSecret()
-		s.enroll[digest] = secret
-	}
-	s.mu.Unlock()
-	code, err := qr.Encode(auth.TOTPURL(secret, u.Email, "VPN "+s.cfg.Domain), qr.M)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	s.render(w, status, "invite", page{Title: "パスワードの設定", Error: msg, Data: map[string]any{
-		"Email": u.Email, "Secret": secret, "QR": template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()))}})
-}
-
 func (s *Server) invitePage(w http.ResponseWriter, r *http.Request) {
-	token := r.PathValue("token")
-	u := s.invited(token)
+	u := s.invited(r.PathValue("token"))
 	if u == nil {
 		s.loginError(w, http.StatusNotFound, "招待リンクが無効か、期限切れです")
 		return
 	}
-	s.renderInvite(w, http.StatusOK, token, u, "")
-}
-
-func (s *Server) inviteAccept(w http.ResponseWriter, r *http.Request) {
-	token := r.PathValue("token")
-	u := s.invited(token)
-	if u == nil {
-		s.loginError(w, http.StatusNotFound, "招待リンクが無効か、期限切れです")
-		return
-	}
-	digest := auth.Digest(token)
-	s.mu.Lock()
-	secret := s.enroll[digest]
-	s.mu.Unlock()
-	pw := r.PostFormValue("password")
-	if err := auth.CheckPasswordPolicy(pw); err != nil {
-		s.renderInvite(w, http.StatusBadRequest, token, u, err.Error())
-		return
-	}
-	if pw != r.PostFormValue("confirm") {
-		s.renderInvite(w, http.StatusBadRequest, token, u, "パスワードが一致しません")
-		return
-	}
-	step, ok := auth.VerifyTOTP(secret, strings.TrimSpace(r.PostFormValue("code")), 0)
-	if !ok {
-		s.renderInvite(w, http.StatusBadRequest, token, u, "確認コードが違います")
-		return
-	}
-	hash := auth.HashPassword(pw)
-	err := s.store.Update(func(d *store.Data) error {
-		cur := d.ByName(u.Name)
-		if cur == nil || cur.Invite != digest {
-			return errors.New("invite already used")
-		}
-		cur.PassHash, cur.TOTP, cur.TOTPStep, cur.Invite, cur.InviteExp = hash, secret, step, "", time.Time{}
-		return nil
-	})
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	s.mu.Lock()
-	delete(s.enroll, digest)
-	s.mu.Unlock()
-	s.dropSessions(u.Name)
-	s.startSession(w, r, u.Name)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	s.render(w, http.StatusOK, "invite", page{Title: "アカウントの設定", Data: map[string]any{
+		"Email": u.Email, "Base": "/invite/" + r.PathValue("token")}})
 }

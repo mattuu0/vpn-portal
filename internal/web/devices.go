@@ -1,9 +1,6 @@
 package web
 
 import (
-	"crypto/sha1"
-	"crypto/x509"
-	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -15,8 +12,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"software.sslmate.com/src/go-pkcs12"
-
 	"github.com/mattuu0/vpn-portal/internal/auth"
 	"github.com/mattuu0/vpn-portal/internal/pki"
 	"github.com/mattuu0/vpn-portal/internal/store"
@@ -26,11 +21,11 @@ const downloadWindow = 15 * time.Minute
 
 // download holds the only copy of a device's private keys, in memory.
 type download struct {
-	user     string
-	ovpn     []byte
-	p12      []byte
-	password string
-	exp      time.Time
+	user    string
+	ovpn    []byte
+	p12     []byte // empty password, for Windows
+	profile []byte // Apple configuration profile
+	exp     time.Time
 }
 
 // fileName turns a label like "VPN (taro)" into "VPN-taro", safe to type.
@@ -78,31 +73,6 @@ func parsePEM(s string) ([]byte, error) {
 	return b.Bytes, nil
 }
 
-// bundle packages the login certificate as a PKCS#12 file. The older 3DES
-// encoding is used because macOS Keychain does not reliably read newer ones;
-// its protection is the 80-bit random password.
-func bundle(b *pki.Bundle, password string) (p12 []byte, sha string, err error) {
-	der, err := parsePEM(b.WebCert)
-	if err != nil {
-		return nil, "", err
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		return nil, "", err
-	}
-	kd, err := parsePEM(b.WebKey)
-	if err != nil {
-		return nil, "", err
-	}
-	key, err := x509.ParsePKCS8PrivateKey(kd)
-	if err != nil {
-		return nil, "", err
-	}
-	sum := sha1.Sum(der) // only to name the certificate in the removal command
-	p12, err = pkcs12.LegacyDES.Encode(key, cert, nil, password)
-	return p12, strings.ToUpper(hex.EncodeToString(sum[:])), err
-}
-
 func (s *Server) devices(w http.ResponseWriter, r *http.Request, u *store.User) {
 	s.render(w, http.StatusOK, "devices", page{Title: "自分の端末", User: u, Nav: "devices",
 		Data: map[string]any{"Default": "VPN (" + u.Name + ")", "Max": s.cfg.MaxDevices}})
@@ -125,20 +95,19 @@ func (s *Server) deviceAdd(w http.ResponseWriter, r *http.Request, u *store.User
 		s.fail(w, err)
 		return
 	}
-	password := auth.ReadablePassword()
-	p12, sha, err := bundle(b, password)
+	id := auth.Token()[:16]
+	p12, profile, err := certificateFiles(b, label, id)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	id := auth.Token()[:16]
 	err = s.store.Update(func(d *store.Data) error {
 		cur := d.ByName(u.Name)
 		if cur == nil || cur.Disabled {
 			return errors.New("account is no longer active")
 		}
 		cur.Devices = append(cur.Devices, store.Device{ID: id, Label: label, VPNSerial: b.VPNSerial, WebSerial: b.WebSerial,
-			WebSHA1: sha, Created: time.Now().UTC(), Expires: b.NotAfter})
+			Created: time.Now().UTC(), Expires: b.NotAfter})
 		d.Log(u.Name, "端末を追加", label, clientIP(r))
 		return nil
 	})
@@ -157,7 +126,7 @@ func (s *Server) deviceAdd(w http.ResponseWriter, r *http.Request, u *store.User
 			delete(s.pending, k)
 		}
 	}
-	s.pending[id] = &download{u.Name, []byte(ovpn), p12, password, time.Now().Add(downloadWindow)}
+	s.pending[id] = &download{u.Name, []byte(ovpn), p12, profile, time.Now().Add(downloadWindow)}
 	s.mu.Unlock()
 	http.Redirect(w, r, "/devices/"+id, http.StatusSeeOther)
 }
@@ -189,7 +158,7 @@ func (s *Server) deviceShow(w http.ResponseWriter, r *http.Request, u *store.Use
 	}
 	data := map[string]any{"Device": d, "File": fileName(d.Label), "OS": osParam(r)}
 	if dl := s.download(d.ID, u.Name); dl != nil && d.Active() {
-		data["Password"], data["Ready"] = dl.password, true
+		data["Ready"] = true
 	}
 	s.render(w, http.StatusOK, "device", page{Title: d.Label, User: u, Nav: "devices", Data: data})
 }
@@ -211,6 +180,8 @@ func (s *Server) deviceFile(w http.ResponseWriter, r *http.Request, u *store.Use
 		body, ext, kind = dl.ovpn, ".ovpn", "application/x-openvpn-profile"
 	case "certificate.p12":
 		body, ext, kind = dl.p12, ".p12", "application/x-pkcs12"
+	case "certificate.mobileconfig":
+		body, ext, kind = dl.profile, ".mobileconfig", "application/x-apple-aspen-config"
 	default:
 		http.NotFound(w, r)
 		return

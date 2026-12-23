@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # End-to-end checks against a real OpenVPN server and client. Run through run.sh.
-import html,base64,hashlib,hmac,http.cookiejar,re,ssl,struct,subprocess,sys,time,urllib.request,urllib.parse,json,os,signal
+import html,plistlib,base64,hashlib,hmac,http.cookiejar,re,ssl,struct,subprocess,sys,time,urllib.request,urllib.parse,json,os,signal
 BASE="https://vpn.test"
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))  # python3 -I drops it
+from authenticator import Passkey
 def ctx(cert=None,key=None):
     c=ssl.create_default_context(cafile=os.environ["TEST_CA"])
     if cert: c.load_cert_chain(cert,key)
@@ -19,23 +21,46 @@ def totp(secret,offset=0):
     k=base64.b32decode(secret+"="*(-len(secret)%8)); step=int(time.time()//30)+offset
     h=hmac.new(k,struct.pack(">Q",step),hashlib.sha1).digest(); o=h[-1]&15
     return "%06d"%((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%1000000)
+def api(b,path,data,origin=BASE):
+    r=urllib.request.Request(BASE+path,data=json.dumps(data).encode(),headers={"Content-Type":"application/json","Origin":origin})
+    try:
+        x=b.open(r,timeout=20); return x.status,json.loads(x.read())
+    except urllib.error.HTTPError as e:
+        body=e.read()
+        try: return e.code,json.loads(body)
+        except ValueError: return e.code,{"raw":body[:200]}
+def accept(b,invite,key,password,**kw):
+    path=urllib.parse.urlparse(invite).path
+    s,o=api(b,path+"/begin",{"password":password,"confirm":kw.get("confirm",password)})
+    if s!=200: return s,o
+    return api(b,path+"/finish",{"label":"test key","credential":key.create(o,kw.get("origin",BASE))})
+def signin(b,email,password,key,origin=BASE):
+    s,o=api(b,"/login/begin",{"email":email,"password":password})
+    if s!=200 or "publicKey" not in o: return s,o
+    return api(b,"/login/finish",{"credential":key.get(o,origin)})
 def check(name,cond,extra=""):
     print(("PASS " if cond else "FAIL ")+name, "" if cond else extra); 
     if not cond: global failed; failed=True
-failed=False
+failed=False; finish={}
 invite=re.search(r"https://vpn.test/invite/\S+",open("setup.log").read()).group(0)
-admin=browser()
-s,body,_,h=req(admin,invite); secret=re.search(rb'<code class="copy">([A-Z2-7]{32})</code>',body).group(1).decode()
-check("invite page shows QR", b"data:image/png;base64," in body)
-check("security headers", "default-src 'none'" in h["Content-Security-Policy"] and h["Strict-Transport-Security"])
+admin=browser(); admin_key=Passkey()
+s,body,_,h=req(admin,invite)
+check("invite page asks for a passkey", b"data-passkey" in body and b"/static/passkey.js" in body)
+check("security headers", "default-src 'none'" in h["Content-Security-Policy"] and "script-src 'self';" in h["Content-Security-Policy"] and h["Strict-Transport-Security"])
+s,body,*_=req(browser(),"/static/passkey.js"); check("script is served", s==200 and b"navigator.credentials" in body)
 pw="correct horse battery staple"
-s,body,u,_=req(admin,invite,{"password":"short","confirm":"short","code":totp(secret)}); check("short password refused",s==400)
-s,body,u,_=req(admin,invite,{"password":pw,"confirm":pw,"code":totp(secret,-1)}); check("invite accepted and signed in",s==200 and u==BASE+"/" and "ホーム".encode() in body,(s,u))
-s,body,u,_=req(browser(),invite); check("invite is single use",s==404)
+s,o=accept(admin,invite,admin_key,"short"); check("short password refused",s==400,(s,o))
+s,o=accept(admin,invite,Passkey(),pw,origin="https://evil.example"); check("passkey made for another site is refused",s==400,(s,o))
+s,o=accept(admin,invite,admin_key,pw); check("invite accepted with a passkey",s==200 and o.get("redirect")=="/",(s,o))
+s,body,u,_=req(admin,"/"); check("signed in",u==BASE+"/" and "ホーム".encode() in body,u)
+s,*_=req(browser(),invite); check("invite is single use",s==404,s)
 s,body,u,_=req(browser(),"/users"); check("anonymous is sent to login",u==BASE+"/login")
-s,body,u,_=req(browser(),"/login",{"email":"admin@example.com","password":pw,"code":totp(secret,-1)}); check("used TOTP code cannot be replayed",s==401)
-other=browser()
-s,body,u,_=req(other,"/login",{"email":"admin@example.com","password":pw,"code":totp(secret)}); check("password+TOTP login",s==200 and u==BASE+"/",(s,u))
+b=browser(); s,o=api(b,"/login/begin",{"email":"admin@example.com","password":pw}); check("password alone is not a login", s==200 and "publicKey" in o and req(b,"/")[2]==BASE+"/login",(s,o))
+assertion=admin_key.get(o,BASE)
+s,o=api(b,"/login/finish",{"credential":assertion}); check("password+passkey login",s==200,(s,o))
+s,o=api(b,"/login/finish",{"credential":assertion}); check("a passkey answer cannot be replayed",s==401,(s,o))
+s,o=signin(browser(),"admin@example.com",pw,Passkey()); check("unknown passkey is refused",s==401,(s,o))
+s,o=signin(browser(),"admin@example.com",pw,admin_key,origin="https://evil.example"); check("answer from another site is refused",s==401,(s,o))
 r=urllib.request.Request(BASE+"/users",data=urllib.parse.urlencode({"email":"x@example.com","login":"password"}).encode(),headers={"Origin":"https://evil.example","Sec-Fetch-Site":"cross-site"})
 try: admin.open(r); code=200
 except urllib.error.HTTPError as e: code=e.code
@@ -43,19 +68,25 @@ check("cross-site POST blocked",code==403,code)
 # member
 s,body,u,_=req(admin,"/users",{"email":"taro@example.com","login":"password","name":""}); check("admin adds a member",s==200 and b"/invite/" in body,(s,body[:200]))
 minv=re.search(rb"https://vpn.test/invite/[\w-]+",body).group(0).decode()
-member=browser(); s,body,_,_=req(member,minv); msec=re.search(rb'<code class="copy">([A-Z2-7]{32})</code>',body).group(1).decode()
-req(member,minv,{"password":pw,"confirm":pw,"code":totp(msec)})
+member=browser(); member_key=Passkey(); s,o=accept(member,minv,member_key,pw); check("member registers a passkey",s==200,(s,o))
 s,body,u,_=req(member,"/users"); check("member cannot open admin pages",s==403)
 def device(b,label):
     s,body,u,_=req(b,"/devices",{"label":label}); m=re.search(r"/devices/([\w-]+)$",u)
     assert m,(s,u,body[:300])
     did=m.group(1)
-    pw=re.search(rb'<code class="copy">([a-z2-9-]{19})</code>',body).group(1).decode()
+    check("no certificate password is shown", b'class="copy"' not in body)
     ov=req(b,f"/devices/{did}/profile.ovpn"); p12=req(b,f"/devices/{did}/certificate.p12")
+    apple=plistlib.loads(req(b,f"/devices/{did}/certificate.mobileconfig")[1])
+    payload=apple["PayloadContent"][0]
+    check("Apple profile carries the certificate and its password", payload["PayloadType"]=="com.apple.security.pkcs12" and payload["Password"] and apple["PayloadScope"]=="User")
     d=f"{os.getcwd()}/{did}"; os.makedirs(d,exist_ok=True)
-    open(d+"/c.ovpn","wb").write(ov[1]); open(d+"/c.p12","wb").write(p12[1])
+    open(d+"/c.ovpn","wb").write(ov[1]); open(d+"/c.p12","wb").write(p12[1]); open(d+"/apple.p12","wb").write(payload["PayloadContent"])
+    def opens(file,password,*args):
+        return subprocess.run(["openssl","pkcs12","-legacy","-in",d+"/"+file,"-passin","pass:"+password,*args],capture_output=True)
+    check("profile's certificate opens with its own password", opens("apple.p12",payload["Password"],"-nokeys").returncode==0 and opens("apple.p12","","-nokeys").returncode!=0)
     for args,out in ((["-nokeys","-clcerts"],"web.crt"),(["-nocerts","-nodes"],"web.key")):
-        subprocess.run(["openssl","pkcs12","-legacy","-in",d+"/c.p12","-passin","pass:"+pw,*args,"-out",f"{d}/{out}"],check=True,capture_output=True)
+        r=opens("c.p12","",*args); assert r.returncode==0,r.stderr
+        open(f"{d}/{out}","wb").write(r.stdout)
     return did,d,body,ov[3]["Content-Disposition"]
 did,d,page,cd=device(member,"VPN (taro)")
 check("download file name", "VPN-taro.ovpn" in cd, cd)
@@ -83,6 +114,7 @@ def connect(d,webdir,expect_login=True,seconds=25,extra=(),then=None):
                     f=re.search(rb'action="(/authorize\?[^"]+)"',body)
                     if not f: result=f"no login form {s} {u} {body[-600:]!r}"; break
                     s,body,u,_=req(b,html.unescape(f.group(1).decode()),{})
+                    finish["page"]=body
                     print("   callback status",s)
         if "Initialization Sequence Completed" in t: result="connected"; break
         if "AUTH_FAILED" in t: result="auth_failed"; break
@@ -92,6 +124,7 @@ def connect(d,webdir,expect_login=True,seconds=25,extra=(),then=None):
     p.send_signal(signal.SIGINT); p.wait(10)
     return result,url,open(d+"/client.log").read()
 r,url,t=connect(d,d); check("real OpenVPN connects after certificate login",r=="connected",(r,t[-1500:]))
+check("the finish page is the portal's own", "認証が完了しました".encode() in finish.get("page",b""), finish.get("page",b"")[:300])
 check("only the listed route is pushed","route 10.20.0.1 255.255.255.255" in t and "redirect-gateway" not in t)
 # a certificate of another account must not finish the login
 adid,ad,_,_=device(admin,"admin mac")
@@ -111,9 +144,34 @@ s,*_=req(admin,"/users/taro/disable",{}); check("admin disables the user",s==200
 r,url,t=connect(d2,d2,seconds=20); check("disabled user cannot connect",r!="connected",r)
 s,body,u,_=req(member,"/devices"); check("disabled user is signed out",u==BASE+"/login",u)
 s,body,*_=req(admin,"/audit"); check("audit log records it","ユーザーを停止".encode() in body and "VPN にログイン".encode() in body)
-for p in ("/","/devices","/install?os=mac","/install?os=windows","/install?os=iphone","/users","/users/taro",f"/devices/{adid}"):
+for p in ("/","/passkeys","/devices","/install?os=mac","/install?os=windows","/install?os=iphone","/users","/users/taro",f"/devices/{adid}"):
     s,body,*_=req(admin,p); check("page "+p,s==200 and body.rstrip().endswith(b"</html>"),s)
+# lost device: the administrator re-invites
+s,*_=req(admin,"/users/taro/enable",{})
+s,body,*_=req(admin,"/users/taro/invite",{}); again=re.search(rb"https://vpn.test/invite/[\w-]+",body).group(0).decode()
+s,o=signin(browser(),"taro@example.com",pw,member_key); check("re-invite revokes the lost passkey",s==401,(s,o))
+new_key=Passkey(); s,o=accept(browser(),again,new_key,pw); check("re-invited member registers a new passkey",s==200,(s,o))
+s,o=signin(browser(),"taro@example.com",pw,new_key); check("new passkey signs in",s==200,(s,o))
+# re-inviting yourself must not lock you out before the new passkey exists
+s,body,*_=req(admin,"/users/admin/invite",{})
+s,o=signin(browser(),"admin@example.com",pw,admin_key); check("own re-invite keeps the current passkey until used",s==200,(s,o))
+# an account registered with 0.1.x: password and authenticator app, no passkey
+secret="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+path="/var/lib/vpnportal/store.json"; data=json.load(open(path))
+for x in data["users"]:
+    if x["name"]=="taro": x["totp"]=secret; x["totp_step"]=0; x.pop("passkeys"); x.pop("handle")
+open(path,"w").write(json.dumps(data))
+old=browser(); s,o=api(old,"/login/begin",{"email":"taro@example.com","password":pw}); check("old account is asked for its code once",s==200 and o.get("code") is True,(s,o))
+s,o=api(old,"/login/finish",{"code":totp(secret)}); check("old account signs in with the code",s==200,(s,o))
+s,body,u,_=req(old,"/devices"); check("old account must add a passkey first",u==BASE+"/passkeys",u)
+s,o=api(old,"/passkeys/begin",{"password":"wrong-password-here"}); check("adding a passkey needs the password",s==401,(s,o))
+key=Passkey(); s,o=api(old,"/passkeys/begin",{"password":pw}); s,o=api(old,"/passkeys/finish",{"label":"new","credential":key.create(o,BASE)}); check("old account adds a passkey",s==200,(s,o))
+s,body,u,_=req(old,"/devices"); check("then everything opens",u==BASE+"/devices",u)
+check("the old code secret is gone",all("totp" not in x for x in json.load(open(path))["users"] if x["name"]=="taro"))
+s,o=signin(browser(),"taro@example.com",pw,key); check("and signs in with the passkey",s==200,(s,o))
+for i in re.findall(rb'action="(/passkeys/[\w-]+/delete)"',req(old,"/passkeys")[1]):
+    s,*_=req(old,i.decode(),{"password":pw}); check("the last passkey cannot be deleted",s==409,s)
 last=None
-for i in range(7): last=req(browser(),"/login",{"email":"admin@example.com","password":"wrong-wrong-wrong","code":"000000"})[0]
+for i in range(7): last=api(browser(),"/login/begin",{"email":"admin@example.com","password":"wrong-wrong-wrong"})[0]
 check("brute force is throttled",last==429,last)
 print("RESULT", "FAILED" if failed else "ALL PASSED")

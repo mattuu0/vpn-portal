@@ -1,6 +1,7 @@
 package setup
 
 import (
+	_ "embed"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -77,11 +78,17 @@ hand-window 300
 	return b.String(), nil
 }
 
+// resultPage is what the browser shows after the VPN login.
+//
+//go:embed result.gohtml
+var resultPage []byte
+
 // AuthConfig is openvpn-auth-oauth2's configuration.
 func AuthConfig(c *config.Config) string {
 	return fmt.Sprintf(`http:
   listen: "127.0.0.1:9000"
   baseurl: "https://%[1]s/"
+  template: "%[2]s/result.gohtml"
   secret: "file://%[2]s/http-secret"
 oauth2:
   issuer: "https://%[1]s"

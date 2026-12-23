@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/go-webauthn/webauthn/webauthn"
 )
 
 const (
@@ -25,13 +27,20 @@ type Device struct {
 	Label     string    `json:"label"`
 	VPNSerial string    `json:"vpn_serial"`
 	WebSerial string    `json:"web_serial"`
-	WebSHA1   string    `json:"web_sha1"` // fingerprint shown in removal steps
 	Created   time.Time `json:"created"`
 	Expires   time.Time `json:"expires"`
 	Revoked   time.Time `json:"revoked,omitzero"`
 }
 
 func (d Device) Active() bool { return d.Revoked.IsZero() && time.Now().Before(d.Expires) }
+
+// Passkey is a WebAuthn credential: the second factor of a password account.
+type Passkey struct {
+	Label      string              `json:"label"`
+	Created    time.Time           `json:"created"`
+	Used       time.Time           `json:"used,omitzero"`
+	Credential webauthn.Credential `json:"credential"`
+}
 
 type User struct {
 	Name      string    `json:"name"` // certificate common name
@@ -41,11 +50,13 @@ type User struct {
 	Login     string    `json:"login"`
 	GoogleSub string    `json:"google_sub,omitempty"`
 	PassHash  string    `json:"pass_hash,omitempty"`
-	TOTP      string    `json:"totp,omitempty"`
+	TOTP      string    `json:"totp,omitempty"`      // from 0.1.x, removed once a passkey exists
 	TOTPStep  int64     `json:"totp_step,omitempty"` // last accepted step, to stop replay
 	Invite    string    `json:"invite,omitempty"`    // SHA-256 of the invite token
 	InviteExp time.Time `json:"invite_exp,omitzero"`
 	Devices   []Device  `json:"devices,omitempty"`
+	Handle    []byte    `json:"handle,omitempty"` // random WebAuthn user handle
+	Passkeys  []Passkey `json:"passkeys,omitempty"`
 }
 
 type Event struct {

@@ -15,13 +15,16 @@ import (
 
 const inviteLife = 48 * time.Hour
 
-// Invite sets a fresh single-use link on a password account.
+// Invite sets a fresh single-use link on a password account. Existing
+// credentials stay until the link is used; see Reset.
 func Invite(u *store.User) (token string) {
 	token = auth.Token()
 	u.Invite, u.InviteExp = auth.Digest(token), time.Now().Add(inviteLife).UTC()
-	u.PassHash, u.TOTP, u.TOTPStep = "", "", 0
 	return token
 }
+
+// Reset removes every way of signing in, for a lost or stolen device.
+func Reset(u *store.User) { u.PassHash, u.TOTP, u.TOTPStep, u.Passkeys = "", "", 0, nil }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request, u *store.User) {
 	d, err := s.store.View()
@@ -160,6 +163,10 @@ func (s *Server) userAction(w http.ResponseWriter, r *http.Request, u *store.Use
 		case "invite":
 			if t.Login != store.LoginPassword {
 				return errors.New("not a password account")
+			}
+			// Resetting yourself before the new passkey exists could lock you out.
+			if t.Name != u.Name {
+				Reset(t)
 			}
 			token = Invite(t)
 		case "revoke":

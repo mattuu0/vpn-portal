@@ -1,4 +1,5 @@
-// Package auth has password hashing, TOTP, random tokens and login throttling.
+// Package auth has password hashing, random tokens and login throttling. TOTP
+// remains only so that accounts made before passkeys can sign in once more.
 package auth
 
 import (
@@ -12,7 +13,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -98,16 +98,6 @@ func VerifyPassword(hash, pw string) bool {
 }
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
-
-func NewTOTPSecret() string {
-	b := make([]byte, 20)
-	rand.Read(b)
-	return b32.EncodeToString(b)
-}
-
-func TOTPURL(secret, email, issuer string) string {
-	return "otpauth://totp/" + url.PathEscape(issuer+":"+email) + "?secret=" + secret + "&issuer=" + url.QueryEscape(issuer)
-}
 
 // TOTPCode implements RFC 6238 with the parameters authenticator apps expect.
 func TOTPCode(secret string, step int64) string {

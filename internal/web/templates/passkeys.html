@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>パスキー</h1>
+{{if .Data.Required}}<p class="note">認証アプリの代わりに、パスキーを登録してください。登録するまで、ほかの画面は使えません。</p>{{end}}
+<section class="card">
+  <h2>パスキーを追加</h2>
+  <form data-passkey="register" data-base="/passkeys" class="row">
+    <p class="alert" role="alert" hidden></p>
+    <label>名前<input name="label" value="パスキー" maxlength="40"></label>
+    <label>このポータルのパスワード<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn">追加</button>
+  </form>
+  <p class="muted">端末をなくしたときに備えて、2 つ以上の登録をおすすめします。全部なくしたときは、管理者に招待リンクを作り直してもらいます。</p>
+</section>
+<section class="card table">
+  <table>
+    <tr><th>名前</th><th>登録日</th><th>最後に使った日</th><th></th></tr>
+    {{range .Data.Keys}}<tr><td>{{.Label}}</td><td>{{date .Created}}</td><td>{{if .Used.IsZero}}なし{{else}}{{date .Used}}{{end}}</td>
+      <td><details><summary>削除</summary><form method="post" action="/passkeys/{{.ID}}/delete" class="row"><label>パスワード<input type="password" name="password" autocomplete="current-password" required></label><button class="text danger">削除する</button></form></details></td>
+    </tr>{{else}}<tr><td colspan="4" class="muted">まだありません。</td></tr>{{end}}
+  </table>
+</section>
+{{end}}

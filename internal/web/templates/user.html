@@ -4,7 +4,7 @@
 <h1>{{$t.Email}}</h1>
 {{with .Data.Invite}}<section class="card note"><h2>招待リンク(1 回だけ表示)</h2><p>本人にだけ渡してください。48 時間有効です。</p><p><code class="copy">{{.}}</code></p></section>{{end}}
 <section class="card">
-  <p>ユーザー名: {{$t.Name}} ・ {{if $t.Admin}}管理者{{else}}メンバー{{end}} ・ {{if $t.Disabled}}停止中{{else}}有効{{end}}</p>
+  <p>ユーザー名: {{$t.Name}} ・ {{if $t.Admin}}管理者{{else}}メンバー{{end}} ・ {{if $t.Disabled}}停止中{{else}}有効{{end}}{{if eq $t.Login "password"}} ・ パスキー {{len $t.Passkeys}} 個{{end}}</p>
   <div class="actions">
     {{if eq $t.Login "password"}}<form method="post" action="/users/{{$t.Name}}/invite"><button class="btn outline">招待リンクを作り直す</button></form>{{end}}
     {{if ne $t.Name .User.Name}}
@@ -13,7 +13,7 @@
       <form method="post" action="/users/{{$t.Name}}/delete"><button class="text danger">削除する</button></form>
     {{end}}
   </div>
-  {{if eq $t.Login "password"}}<p class="muted">招待リンクを作り直すと、今のパスワードと認証アプリの登録は使えなくなります。</p>{{end}}
+  {{if eq $t.Login "password"}}<p class="muted">端末やパスキーをなくしたときは、招待リンクを作り直します。今のパスワードとパスキーは使えなくなります(自分の分は、新しい登録が済むまで使えます)。</p>{{end}}
 </section>
 <section class="card table">
   <table>

@@ -2,7 +2,7 @@
 
 OpenVPN を、ブラウザの管理画面から配れるようにする小さなサーバーです(Go)。
 
-- 登録した人だけが、パスワード+認証アプリ、または Google アカウントでログインできる
+- 登録した人だけが、パスワード+パスキー、または Google アカウントでログインできる
 - 端末ごとに別の鍵と証明書(VPN 用、ログイン用、tls-crypt-v2)を発行し、いつでも無効にできる
 - VPN の接続時はブラウザが開き、端末の証明書でログインする
 - 画面で Mac / Windows の入れ方、更新方法、消し方を案内する
@@ -16,6 +16,7 @@ curl -fsSL https://github.com/mattuu0/vpn-portal/releases/latest/download/instal
 ```
 
 ウィザードがドメイン、管理者、証明書の取り方などを聞きます。最後に管理者の招待リンクが出ます。
+リンクを開いて、パスワードとパスキーを登録します(ドメイン名が必要です)。
 TCP 443 と UDP 1194 は、ご自身でファイアウォールを開けてください(このプログラムは変更しません)。
 
 | 証明書の取り方 | 使える場面 |
@@ -43,14 +44,14 @@ VPN の部分は [OpenVPN](https://openvpn.net/) と [openvpn-auth-oauth2](https
 - 端末の秘密鍵はサーバーに保存しない(発行後 15 分だけメモリーに置く)
 - ポータルと VPN は TLS 1.3。VPN は AES-256-GCM / ChaCha20-Poly1305、tls-crypt-v2
 - 無効にした端末は CRL に載り、次の接続(接続中でも鍵の再交換まで、通常 1 時間以内)から拒否される
-- パスワードは argon2id、TOTP は必須、試行回数を制限
-- JavaScript を使わず、厳しい CSP を付ける
+- パスワードは argon2id、2 要素目はパスキー(WebAuthn)、試行回数を制限
+- JavaScript はパスキー用の 1 ファイルだけ。厳しい CSP を付ける
 - 圧縮は使わない(VORACLE)
 
 限界:
 
 - ポータルが乗っ取られると、署名プロセスに証明書を発行させることはできます(CA の鍵そのものは取り出せません)。
-- `.p12` は macOS の互換性のため 3DES / SHA-1 形式です。保護は 80 ビットのランダムなパスワードに依存します。取り込んだら削除してください。
+- ログイン用の証明書は、入力の手間をなくすためパスワードなしで配ります(Mac / iPhone は `.mobileconfig`、Windows は空パスワードの `.p12`、どちらも 3DES / SHA-1 形式)。**ファイルを持つ人はそのまま使える**ので、取り込んだら削除してください。
 
 ## 通信量
 
@@ -61,7 +62,7 @@ UDP、指定した宛先だけを通すスプリットトンネル、オーバ�
 ```sh
 sudo vpnportal user list
 sudo vpnportal user add someone@example.com      # 招待リンクを表示
-sudo vpnportal user invite someone@example.com   # パスワードを忘れたとき
+sudo vpnportal user invite someone@example.com   # 端末やパスキーをなくしたとき
 ```
 
 サーバー証明書(VPN 用、2 年)の作り直し: `sudo rm /etc/openvpn/server/server.crt && sudo vpnportal setup`
@@ -79,6 +80,11 @@ sudo systemctl disable --now vpnportal vpnportal-signer vpnportal-renew.timer op
 `main` に入って CI が通ると、パッチ版を上げたリリースが自動で公開されます。
 版を上げたいとき(例: v0.2.0)は、そのタグを自分で送ります。
 
+## 0.1.1 以前からの更新
+
+認証アプリで登録済みの人は、次のログインで 6 桁を 1 回だけ入れると、パスキーの登録画面に進みます。
+登録前の招待リンクは、そのまま使えます。
+
 ## 開発
 
 ```sh
@@ -87,4 +93,4 @@ test/acme/run.sh                               # 証明書の自動取得(テス
 sudo E2E_DESTRUCTIVE=1 test/e2e/run.sh         # 使い捨ての VM でだけ
 ```
 
-実機で確認できていないもの: macOS / Windows / iPhone への取り込み、systemd 上での起動、Google ログイン(本物の Google)、Cloudflare の実 API。
+実機で確認できていないもの: macOS / Windows / iPhone への取り込み、本物の端末でのパスキー、systemd 上での起動、Google ログイン(本物の Google)、Cloudflare の実 API。

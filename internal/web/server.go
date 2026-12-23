@@ -21,13 +21,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
+
 	"github.com/mattuu0/vpn-portal/internal/auth"
 	"github.com/mattuu0/vpn-portal/internal/config"
 	"github.com/mattuu0/vpn-portal/internal/pki"
 	"github.com/mattuu0/vpn-portal/internal/store"
 )
 
-//go:embed templates/*.html static/app.css
+//go:embed templates/*.html static/app.css static/passkey.js
 var files embed.FS
 
 // Signer is the part of the signer process the portal may use.
@@ -49,11 +52,12 @@ type Server struct {
 	throttle auth.Throttle
 	pages    map[string]*template.Template
 
-	mu       sync.Mutex
-	sessions map[string]*session
-	states   map[string]oauthState
-	pending  map[string]*download // freshly issued devices, memory only
-	enroll   map[string]string    // invite digest -> TOTP secret not yet confirmed
+	mu          sync.Mutex
+	sessions    map[string]*session
+	states      map[string]oauthState
+	pending     map[string]*download // freshly issued devices, memory only
+	passkeys    *webauthn.WebAuthn
+	pendingKeys map[string]*ceremony // passkey challenges, single use
 
 	oidcSecret string
 	signKey    *rsa.PrivateKey
@@ -67,7 +71,7 @@ func secretFile(path string) (string, error) {
 
 func New(cfg *config.Config, st *store.Store, signer Signer) (*Server, error) {
 	s := &Server{cfg: cfg, store: st, signer: signer, sessions: map[string]*session{}, states: map[string]oauthState{},
-		pending: map[string]*download{}, enroll: map[string]string{}, codes: map[string]grant{}}
+		pending: map[string]*download{}, pendingKeys: map[string]*ceremony{}, codes: map[string]grant{}}
 	var err error
 	if s.oidcSecret, err = secretFile(cfg.OIDCSecretFile); err != nil {
 		return nil, err
@@ -86,6 +90,13 @@ func New(cfg *config.Config, st *store.Store, signer Signer) (*Server, error) {
 		}
 		s.google = &auth.Google{ClientID: g.ClientID, Secret: secret, Redirect: cfg.Issuer() + "/login/google/callback",
 			AuthURL: g.AuthURL, TokenURL: g.TokenURL, JWKSURL: g.JWKSURL}
+	}
+	s.passkeys, err = webauthn.New(&webauthn.Config{RPID: cfg.Domain, RPDisplayName: "VPN " + cfg.Domain,
+		RPOrigins: []string{cfg.Issuer()},
+		AuthenticatorSelection: protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementPreferred,
+			UserVerification: protocol.VerificationPreferred}})
+	if err != nil {
+		return nil, err
 	}
 	return s, s.parseTemplates()
 }
@@ -114,13 +125,22 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("GET /static/app.css", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, files, "static/app.css")
 	})
+	app.HandleFunc("GET /static/passkey.js", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, files, "static/passkey.js")
+	})
 	app.HandleFunc("GET /login", s.loginPage)
-	app.HandleFunc("POST /login", s.login)
+	app.HandleFunc("POST /login/begin", s.loginBegin)
+	app.HandleFunc("POST /login/finish", s.loginFinish)
 	app.HandleFunc("GET /login/google", s.googleStart)
 	app.HandleFunc("GET /login/google/callback", s.googleCallback)
 	app.HandleFunc("POST /logout", s.logout)
 	app.HandleFunc("GET /invite/{token}", s.invitePage)
-	app.HandleFunc("POST /invite/{token}", s.inviteAccept)
+	app.HandleFunc("POST /invite/{token}/begin", s.inviteBegin)
+	app.HandleFunc("POST /invite/{token}/finish", s.inviteFinish)
+	app.Handle("GET /passkeys", s.user(s.passkeyPage))
+	app.Handle("POST /passkeys/begin", s.user(s.passkeyBegin))
+	app.Handle("POST /passkeys/finish", s.user(s.passkeyFinish))
+	app.Handle("POST /passkeys/{id}/delete", s.user(s.passkeyDelete))
 
 	app.Handle("GET /{$}", s.user(s.home))
 	app.Handle("GET /install", s.user(s.install))
@@ -162,7 +182,7 @@ func (s *Server) headers(next http.Handler) http.Handler {
 	formAction := "'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data:; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
