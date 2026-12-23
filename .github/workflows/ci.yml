@@ -36,3 +36,11 @@ jobs:
           go-version: stable
           check-latest: true
       - run: sudo env "PATH=$PATH" E2E_DESTRUCTIVE=1 test/e2e/run.sh
+  release:
+    needs: [test, e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release.yml

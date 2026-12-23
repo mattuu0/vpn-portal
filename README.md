@@ -74,6 +74,11 @@ sudo systemctl disable --now vpnportal vpnportal-signer vpnportal-renew.timer op
 
 設定を書き換える前の控えは `/var/backups/vpnportal-*` にあります。
 
+## リリース
+
+`main` に入って CI が通ると、パッチ版を上げたリリースが自動で公開されます。
+版を上げたいとき(例: v0.2.0)は、そのタグを自分で送ります。
+
 ## 開発
 
 ```sh

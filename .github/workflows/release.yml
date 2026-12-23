@@ -1,7 +1,10 @@
+# Two ways in: CI calls this after it passes on main (patch version is bumped),
+# or a person pushes their own tag such as v1.0.0.
 name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -11,34 +14,65 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Choose the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag=$GITHUB_REF_NAME
+          elif [ -n "$(git tag --points-at HEAD --list 'v*')" ]; then
+            echo "this commit is already released"; tag=
+          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "main has moved on; the newer run releases"; tag=
+          else
+            last=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
+            if [ -z "$last" ]; then
+              tag=v0.1.0
+            else
+              tag=${last%.*}.$((${last##*.} + 1))
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v7
+        if: steps.version.outputs.tag != ''
         with:
           go-version: stable
           check-latest: true
-      - run: sudo apt-get update && sudo apt-get install -y openvpn
-      - run: go test ./...
       - name: Build
+        if: steps.version.outputs.tag != ''
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           mkdir dist
           for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" -o dist/vpnportal-linux-$arch ./cmd/vpnportal
+            CGO_ENABLED=0 GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$TAG" -o dist/vpnportal-linux-$arch ./cmd/vpnportal
           done
           sed "s#__REPO__#$GITHUB_REPOSITORY#" install.sh > dist/install.sh
           (cd dist && sha256sum vpnportal-linux-* install.sh > SHA256SUMS)
       - uses: actions/attest-build-provenance@v4
+        if: steps.version.outputs.tag != ''
         with:
           subject-path: dist/vpnportal-linux-*
       - name: Publish
+        if: steps.version.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        # A release made in the web UI already exists when the tag build runs.
+          TAG: ${{ steps.version.outputs.tag }}
+        # A tag made here with GITHUB_TOKEN does not start this workflow again.
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --generate-notes
+          elif gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+            gh release create "$TAG" dist/* --verify-tag --generate-notes
           fi
