@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>自分の端末</h1>
+<section class="card">
+  <h2>端末を追加</h2>
+  <form method="post" action="/devices" class="row">
+    <label>名前(あとで変えられます)<input name="label" value="{{.Data.Default}}" maxlength="40"></label>
+    <button class="btn">証明書を発行</button>
+  </form>
+  <p class="muted">端末ごとに別の鍵と証明書を作ります。有効にできるのは {{.Data.Max}} 台までです。</p>
+</section>
+<section class="card table">
+  <table>
+    <tr><th>名前</th><th>状態</th><th>発行日</th><th>期限</th><th></th></tr>
+    {{range .User.Devices}}<tr>
+      <td><a href="/devices/{{.ID}}">{{.Label}}</a></td>
+      <td>{{if .Active}}<span class="pill ok">有効</span>{{else if .Revoked.IsZero}}<span class="pill">期限切れ</span>{{else}}<span class="pill off">無効</span>{{end}}</td>
+      <td>{{date .Created}}</td><td>{{date .Expires}}</td>
+      <td>{{if .Active}}<form method="post" action="/devices/{{.ID}}/revoke"><button class="text danger">無効にする</button></form>{{end}}</td>
+    </tr>{{else}}<tr><td colspan="5" class="muted">まだ端末がありません。</td></tr>{{end}}
+  </table>
+</section>
+{{end}}

@@ -1,0 +1,14 @@
+{{define "content"}}
+<section class="card signin">
+  <p class="logo big">V</p>
+  <h1>ログイン</h1>
+  <p class="muted">VPN 管理コンソール</p>
+  {{if .Data.Google}}<p><a class="btn outline wide" href="/login/google">Google でログイン</a></p><p class="or">または</p>{{end}}
+  <form method="post" action="/login">
+    <label>メールアドレス<input type="email" name="email" autocomplete="username" required></label>
+    <label>このポータルのパスワード<input type="password" name="password" autocomplete="current-password" required></label>
+    <label>確認コード(認証アプリの 6 桁)<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
+    <button class="btn wide">ログイン</button>
+  </form>
+</section>
+{{end}}

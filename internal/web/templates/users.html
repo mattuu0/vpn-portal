@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>ユーザー</h1>
+<section class="card">
+  <h2>ユーザーを追加</h2>
+  <form method="post" action="/users" class="row">
+    <label>メールアドレス<input type="email" name="email" required></label>
+    <label>ユーザー名(空なら自動)<input name="name" maxlength="40" pattern="[a-z0-9][a-z0-9._\-]*"></label>
+    <label>ログイン方法<select name="login"><option value="password">パスワード</option>{{if .Data.Google}}<option value="google">Google</option>{{end}}</select></label>
+    <label class="check"><input type="checkbox" name="admin"> 管理者</label>
+    <button class="btn">追加</button>
+  </form>
+  <p class="muted">ここに登録した人だけがログインできます。</p>
+</section>
+<section class="card table">
+  <table>
+    <tr><th>メールアドレス</th><th>ユーザー名</th><th>役割</th><th>ログイン</th><th>状態</th></tr>
+    {{range .Data.List}}<tr>
+      <td><a href="/users/{{.Name}}">{{.Email}}</a></td><td>{{.Name}}</td>
+      <td>{{if .Admin}}管理者{{else}}メンバー{{end}}</td>
+      <td>{{if eq .Login "google"}}Google{{else}}パスワード{{end}}</td>
+      <td>{{if .Disabled}}<span class="pill off">停止中</span>{{else if .Invite}}<span class="pill">招待中</span>{{else}}<span class="pill ok">有効</span>{{end}}</td>
+    </tr>{{else}}<tr><td colspan="5" class="muted">該当するユーザーがいません。</td></tr>{{end}}
+  </table>
+</section>
+{{end}}

@@ -1,0 +1,38 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          check-latest: true
+      - run: sudo apt-get update && sudo apt-get install -y openvpn
+      - run: go test ./...
+      - name: Build
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" -o dist/vpnportal-linux-$arch ./cmd/vpnportal
+          done
+          sed "s#__REPO__#$GITHUB_REPOSITORY#" install.sh > dist/install.sh
+          (cd dist && sha256sum vpnportal-linux-* install.sh > SHA256SUMS)
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/vpnportal-linux-*
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes

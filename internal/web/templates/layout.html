@@ -1,0 +1,31 @@
+{{define "layout"}}<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Title}} - VPN 管理コンソール</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="{{if .User}}app{{else}}plain{{end}}">
+{{if .User}}
+<header class="bar">
+  <a class="brand" href="/"><span class="logo">V</span> VPN <b>管理コンソール</b></a>
+  {{if .User.Admin}}<form class="search" action="/users"><input name="q" value="{{.Query}}" placeholder="ユーザーを検索" aria-label="ユーザーを検索"></form>{{else}}<div class="search"></div>{{end}}
+  <div class="me"><span>{{.User.Email}}</span><span class="avatar">{{initial .User.Name}}</span>
+    <form method="post" action="/logout"><button class="text">ログアウト</button></form></div>
+</header>
+<nav class="side">
+  <a href="/" {{if eq .Nav "home"}}class="on"{{end}}>ホーム</a>
+  <a href="/devices" {{if eq .Nav "devices"}}class="on"{{end}}>自分の端末</a>
+  <a href="/install" {{if eq .Nav "install"}}class="on"{{end}}>インストール方法</a>
+  {{if .User.Admin}}<hr>
+  <a href="/users" {{if eq .Nav "users"}}class="on"{{end}}>ユーザー</a>
+  <a href="/audit" {{if eq .Nav "audit"}}class="on"{{end}}>監査ログ</a>{{end}}
+</nav>
+{{end}}
+<main>
+{{if .Error}}<p class="alert">{{.Error}}</p>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>{{end}}

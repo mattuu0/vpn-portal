@@ -1,0 +1,9 @@
+{{define "content"}}
+<section class="card signin">
+  <p class="logo big">V</p>
+  <h1>VPN ログイン</h1>
+  {{with .Data}}<p><b>{{.Label}}</b><br><span class="muted">ユーザー: {{.Name}}</span></p>
+  <p>自分で VPN の接続を始めたときだけ、押してください。</p>
+  <form method="post" action="{{.Action}}"><button class="btn wide">ログインする</button></form>{{end}}
+</section>
+{{end}}

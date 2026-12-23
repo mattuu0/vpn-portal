@@ -1,0 +1,11 @@
+{{define "content"}}
+<h1>ホーム</h1>
+<div class="grid">
+  <a class="card tile" href="/devices"><h2>自分の端末</h2><p>端末を追加して、設定ファイルと証明書を受け取ります。</p><span class="link">端末を管理</span></a>
+  <a class="card tile" href="/install"><h2>インストール方法</h2><p>入れ方、更新のしかた、消し方。</p><span class="link">手順を見る</span></a>
+  {{if .User.Admin}}
+  <a class="card tile" href="/users"><h2>ユーザー</h2><p class="big-number">{{.Data.Users}}</p><span class="link">ユーザーを管理</span></a>
+  <a class="card tile" href="/audit"><h2>有効な端末</h2><p class="big-number">{{.Data.Devices}}</p><span class="link">監査ログを見る</span></a>
+  {{end}}
+</div>
+{{end}}

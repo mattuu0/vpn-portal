@@ -1,0 +1,7 @@
+/vpnportal
+/dist/
+*.ovpn
+*.p12
+*.pem
+*.key
+*.log

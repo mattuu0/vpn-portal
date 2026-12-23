@@ -1,0 +1,9 @@
+{{define "content"}}
+<h1>監査ログ</h1>
+<section class="card table">
+  <table>
+    <tr><th>日時(日本時間)</th><th>操作した人</th><th>操作</th><th>対象</th><th>IP</th></tr>
+    {{range .Data.Events}}<tr><td>{{time .Time}}</td><td>{{.Actor}}</td><td>{{.Action}}</td><td>{{.Target}}</td><td>{{.IP}}</td></tr>{{end}}
+  </table>
+</section>
+{{end}}

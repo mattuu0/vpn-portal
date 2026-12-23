@@ -1,0 +1,10 @@
+{{define "content"}}
+<h1>インストール方法</h1>
+<p>先に <a href="/devices">自分の端末</a> で端末を追加して、2 つのファイルを受け取ります。</p>
+<nav class="tabs">
+  <a href="?os=mac" {{if eq .Data.OS "mac"}}class="on"{{end}}>Mac</a>
+  <a href="?os=windows" {{if eq .Data.OS "windows"}}class="on"{{end}}>Windows</a>
+  <a href="?os=iphone" {{if eq .Data.OS "iphone"}}class="on"{{end}}>iPhone</a>
+</nav>
+{{template "steps" .}}
+{{end}}

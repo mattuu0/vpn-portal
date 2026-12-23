@@ -1,0 +1,27 @@
+{{define "content"}}
+{{$t := .Data.Target}}
+<p><a href="/users">← ユーザー</a></p>
+<h1>{{$t.Email}}</h1>
+{{with .Data.Invite}}<section class="card note"><h2>招待リンク(1 回だけ表示)</h2><p>本人にだけ渡してください。48 時間有効です。</p><p><code class="copy">{{.}}</code></p></section>{{end}}
+<section class="card">
+  <p>ユーザー名: {{$t.Name}} ・ {{if $t.Admin}}管理者{{else}}メンバー{{end}} ・ {{if $t.Disabled}}停止中{{else}}有効{{end}}</p>
+  <div class="actions">
+    {{if eq $t.Login "password"}}<form method="post" action="/users/{{$t.Name}}/invite"><button class="btn outline">招待リンクを作り直す</button></form>{{end}}
+    {{if ne $t.Name .User.Name}}
+      {{if $t.Disabled}}<form method="post" action="/users/{{$t.Name}}/enable"><button class="btn outline">再開する</button></form>
+      {{else}}<form method="post" action="/users/{{$t.Name}}/disable"><button class="btn outline danger">停止して全端末を無効にする</button></form>{{end}}
+      <form method="post" action="/users/{{$t.Name}}/delete"><button class="text danger">削除する</button></form>
+    {{end}}
+  </div>
+  {{if eq $t.Login "password"}}<p class="muted">招待リンクを作り直すと、今のパスワードと認証アプリの登録は使えなくなります。</p>{{end}}
+</section>
+<section class="card table">
+  <table>
+    <tr><th>端末</th><th>状態</th><th>期限</th><th></th></tr>
+    {{range $t.Devices}}<tr><td>{{.Label}}</td>
+      <td>{{if .Active}}<span class="pill ok">有効</span>{{else}}<span class="pill off">無効</span>{{end}}</td><td>{{date .Expires}}</td>
+      <td>{{if .Active}}<form method="post" action="/users/{{$t.Name}}/revoke"><input type="hidden" name="device" value="{{.ID}}"><button class="text danger">無効にする</button></form>{{end}}</td>
+    </tr>{{else}}<tr><td colspan="4" class="muted">端末はありません。</td></tr>{{end}}
+  </table>
+</section>
+{{end}}
