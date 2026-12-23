@@ -129,6 +129,7 @@ def connect(d,webdir,expect_login=True,seconds=25,extra=(),then=None):
     return result,url,open(d+"/client.log").read()
 r,url,t=connect(d,d); check("real OpenVPN connects after certificate login",r=="connected",(r,t[-1500:]))
 check("the finish page is the portal's own", "認証が完了しました".encode() in finish.get("page",b""), finish.get("page",b"")[:300])
+check("the finish page can open the VPN app", b'href="openvpn://"' in finish.get("page",b""))
 check("only the listed route is pushed","route 10.20.0.1 255.255.255.255" in t and "redirect-gateway" not in t)
 # a certificate of another account must not finish the login
 adid,ad,_,_=device(admin,"admin mac")
