@@ -21,11 +21,10 @@ const downloadWindow = 15 * time.Minute
 
 // download holds the only copy of a device's private keys, in memory.
 type download struct {
-	user    string
-	ovpn    []byte
-	p12     []byte // empty password, for Windows
-	profile []byte // Apple configuration profile
-	exp     time.Time
+	user  string
+	ovpn  []byte
+	certs certificates
+	exp   time.Time
 }
 
 // fileName turns a label like "VPN (taro)" into "VPN-taro", safe to type.
@@ -96,7 +95,7 @@ func (s *Server) deviceAdd(w http.ResponseWriter, r *http.Request, u *store.User
 		return
 	}
 	id := auth.Token()[:16]
-	p12, profile, err := certificateFiles(b, label, id)
+	certs, err := certificateFiles(b, label, id)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -126,7 +125,7 @@ func (s *Server) deviceAdd(w http.ResponseWriter, r *http.Request, u *store.User
 			delete(s.pending, k)
 		}
 	}
-	s.pending[id] = &download{u.Name, []byte(ovpn), p12, profile, time.Now().Add(downloadWindow)}
+	s.pending[id] = &download{u.Name, []byte(ovpn), certs, time.Now().Add(downloadWindow)}
 	s.mu.Unlock()
 	http.Redirect(w, r, "/devices/"+id, http.StatusSeeOther)
 }
@@ -158,7 +157,7 @@ func (s *Server) deviceShow(w http.ResponseWriter, r *http.Request, u *store.Use
 	}
 	data := map[string]any{"Device": d, "File": fileName(d.Label), "OS": osParam(r)}
 	if dl := s.download(d.ID, u.Name); dl != nil && d.Active() {
-		data["Ready"] = true
+		data["Ready"], data["Password"] = true, dl.certs.password
 	}
 	s.render(w, http.StatusOK, "device", page{Title: d.Label, User: u, Nav: "devices", Data: data})
 }
@@ -179,9 +178,11 @@ func (s *Server) deviceFile(w http.ResponseWriter, r *http.Request, u *store.Use
 	case "profile.ovpn":
 		body, ext, kind = dl.ovpn, ".ovpn", "application/x-openvpn-profile"
 	case "certificate.p12":
-		body, ext, kind = dl.p12, ".p12", "application/x-pkcs12"
+		body, ext, kind = dl.certs.windows, ".p12", "application/x-pkcs12"
+	case "certificate-mac.p12":
+		body, ext, kind = dl.certs.mac, ".p12", "application/x-pkcs12"
 	case "certificate.mobileconfig":
-		body, ext, kind = dl.profile, ".mobileconfig", "application/x-apple-aspen-config"
+		body, ext, kind = dl.certs.profile, ".mobileconfig", "application/x-apple-aspen-config"
 	default:
 		http.NotFound(w, r)
 		return

@@ -15,41 +15,46 @@ import (
 	"github.com/mattuu0/vpn-portal/internal/pki"
 )
 
-// certificateFiles packages the login certificate so that nobody has to type a
-// password. Both files are as sensitive as the key inside them.
-//
-//   - profile is an Apple configuration profile (.mobileconfig). macOS cannot
-//     import a PKCS#12 with an empty password, so the profile carries a random
-//     one next to the data.
-//   - p12 has an empty password, for Windows' import wizard.
-//
-// Both use the older 3DES encoding that those importers read reliably.
-func certificateFiles(b *pki.Bundle, label, id string) (p12, profile []byte, err error) {
+// certificates is the login certificate packaged for each importer. All of the
+// files are as sensitive as the key inside them.
+type certificates struct {
+	windows []byte // PKCS#12 with an empty password, for Windows' import wizard
+	mac     []byte // PKCS#12 locked with password: macOS cannot import an empty one
+	// password opens mac; the device page shows it next to the download.
+	password string
+	// profile is an Apple configuration profile for iPhone. It carries the
+	// password next to the data, so nothing is typed there.
+	profile []byte
+}
+
+// certificateFiles uses the older 3DES encoding that those importers read
+// reliably.
+func certificateFiles(b *pki.Bundle, label, id string) (c certificates, err error) {
 	der, err := parsePEM(b.WebCert)
 	if err != nil {
-		return nil, nil, err
+		return c, err
 	}
 	cert, err := x509.ParseCertificate(der)
 	if err != nil {
-		return nil, nil, err
+		return c, err
 	}
 	kd, err := parsePEM(b.WebKey)
 	if err != nil {
-		return nil, nil, err
+		return c, err
 	}
 	key, err := x509.ParsePKCS8PrivateKey(kd)
 	if err != nil {
-		return nil, nil, errors.New("invalid key from signer")
+		return c, errors.New("invalid key from signer")
 	}
-	if p12, err = pkcs12.LegacyDES.Encode(key, cert, nil, ""); err != nil {
-		return nil, nil, err
+	if c.windows, err = pkcs12.LegacyDES.Encode(key, cert, nil, ""); err != nil {
+		return c, err
 	}
-	password := auth.ReadablePassword()
-	locked, err := pkcs12.LegacyDES.Encode(key, cert, nil, password)
-	if err != nil {
-		return nil, nil, err
+	c.password = auth.ReadablePassword()
+	if c.mac, err = pkcs12.LegacyDES.Encode(key, cert, nil, c.password); err != nil {
+		return c, err
 	}
-	return p12, mobileconfig(label, id, password, locked), nil
+	c.profile = mobileconfig(label, id, c.password, c.mac)
+	return c, nil
 }
 
 func uuid() string {

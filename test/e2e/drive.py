@@ -74,16 +74,20 @@ def device(b,label):
     s,body,u,_=req(b,"/devices",{"label":label}); m=re.search(r"/devices/([\w-]+)$",u)
     assert m,(s,u,body[:300])
     did=m.group(1)
-    check("no certificate password is shown", b'class="copy"' not in body)
+    m=re.search(rb'id="p12-password">([^<]+)<',req(b,f"/devices/{did}?os=mac")[1])
+    check("Mac page shows the certificate password with a copy button", m and b'data-copy="p12-password"' in req(b,f"/devices/{did}?os=mac")[1])
+    check("Windows and iPhone pages show none", all(b'p12-password' not in req(b,f"/devices/{did}?os={o}")[1] for o in ("windows","iphone")))
+    mac=req(b,f"/devices/{did}/certificate-mac.p12")
     ov=req(b,f"/devices/{did}/profile.ovpn"); p12=req(b,f"/devices/{did}/certificate.p12")
     apple=plistlib.loads(req(b,f"/devices/{did}/certificate.mobileconfig")[1])
     payload=apple["PayloadContent"][0]
     check("Apple profile carries the certificate and its password", payload["PayloadType"]=="com.apple.security.pkcs12" and payload["Password"] and apple["PayloadScope"]=="User")
     d=f"{os.getcwd()}/{did}"; os.makedirs(d,exist_ok=True)
-    open(d+"/c.ovpn","wb").write(ov[1]); open(d+"/c.p12","wb").write(p12[1]); open(d+"/apple.p12","wb").write(payload["PayloadContent"])
+    open(d+"/c.ovpn","wb").write(ov[1]); open(d+"/c.p12","wb").write(p12[1]); open(d+"/apple.p12","wb").write(payload["PayloadContent"]); open(d+"/mac.p12","wb").write(mac[1])
     def opens(file,password,*args):
         return subprocess.run(["openssl","pkcs12","-legacy","-in",d+"/"+file,"-passin","pass:"+password,*args],capture_output=True)
     check("profile's certificate opens with its own password", opens("apple.p12",payload["Password"],"-nokeys").returncode==0 and opens("apple.p12","","-nokeys").returncode!=0)
+    check("Mac certificate opens with the shown password only", m and opens("mac.p12",m.group(1).decode(),"-nodes").returncode==0 and opens("mac.p12","","-nodes").returncode!=0)
     for args,out in ((["-nokeys","-clcerts"],"web.crt"),(["-nocerts","-nodes"],"web.key")):
         r=opens("c.p12","",*args); assert r.returncode==0,r.stderr
         open(f"{d}/{out}","wb").write(r.stdout)

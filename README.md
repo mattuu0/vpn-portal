@@ -45,13 +45,13 @@ VPN の部分は [OpenVPN](https://openvpn.net/) と [openvpn-auth-oauth2](https
 - ポータルと VPN は TLS 1.3。VPN は AES-256-GCM / ChaCha20-Poly1305、tls-crypt-v2
 - 無効にした端末は CRL に載り、次の接続(接続中でも鍵の再交換まで、通常 1 時間以内)から拒否される
 - パスワードは argon2id、2 要素目はパスキー(WebAuthn)、試行回数を制限
-- JavaScript はパスキー用の 1 ファイルだけ。厳しい CSP を付ける
+- JavaScript はパスキーとコピーボタン用の 1 ファイルだけ。厳しい CSP を付ける
 - 圧縮は使わない(VORACLE)
 
 限界:
 
 - ポータルが乗っ取られると、署名プロセスに証明書を発行させることはできます(CA の鍵そのものは取り出せません)。
-- ログイン用の証明書は、入力の手間をなくすためパスワードなしで配ります(Mac / iPhone は `.mobileconfig`、Windows は空パスワードの `.p12`、どちらも 3DES / SHA-1 形式)。**ファイルを持つ人はそのまま使える**ので、取り込んだら削除してください。
+- ログイン用の証明書は、Mac は `.p12`(画面に出るパスワードをコピーして取り込み)、Windows は空パスワードの `.p12`、iPhone は `.mobileconfig` で配ります(どれも 3DES / SHA-1 形式)。iPhone と Windows のファイルは**持つ人がそのまま使える**ので、取り込んだら削除してください。
 
 ## 通信量
 

@@ -1,5 +1,5 @@
 // The only script in the portal: it moves WebAuthn data between the browser and
-// the server. No third party code, no inline script.
+// the server, and runs the copy buttons. No third party code, no inline script.
 "use strict";
 
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -80,6 +80,18 @@ for (const form of document.querySelectorAll("form[data-passkey]")) {
       error.hidden = false;
     } finally {
       button.disabled = false;
+    }
+  });
+}
+
+for (const button of document.querySelectorAll("button[data-copy]")) {
+  button.addEventListener("click", async () => {
+    const source = document.getElementById(button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      button.textContent = "コピーしました";
+    } catch {
+      getSelection().selectAllChildren(source);
     }
   });
 }
